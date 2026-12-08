@@ -72,6 +72,27 @@ public static class Db
             CREATE INDEX IX_Alerts_Ts ON dbo.Alerts (Ts);
         END
 
+        -- F12 per-wafer, per-step summary indicators. Not subject to raw-data retention.
+        IF OBJECT_ID('dbo.StepSummary') IS NULL
+        BEGIN
+            CREATE TABLE dbo.StepSummary (
+                MachineId varchar(32)  NOT NULL,
+                LotId     varchar(40)  NOT NULL,
+                WaferNo   tinyint      NOT NULL,
+                Step      varchar(24)  NOT NULL,
+                Sensor    varchar(16)  NOT NULL,
+                N         int   NOT NULL,
+                Mean      float NOT NULL,
+                Std       float NOT NULL,
+                Min       float NOT NULL,
+                Max       float NOT NULL,
+                Slope     float NOT NULL,
+                StartedAt datetime2(3) NOT NULL,
+                EndedAt   datetime2(3) NOT NULL,
+                CONSTRAINT PK_StepSummary PRIMARY KEY NONCLUSTERED (MachineId, LotId, WaferNo, Step, Sensor));
+            CREATE CLUSTERED INDEX CX_StepSummary ON dbo.StepSummary (MachineId, EndedAt);
+        END
+
         EXEC sp_releaseapplock @Resource = 'smartfactory-schema', @LockOwner = 'Session';
         """;
 

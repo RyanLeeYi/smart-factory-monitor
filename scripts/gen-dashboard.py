@@ -58,15 +58,22 @@ FROM dbo.Telemetry WHERE MachineId = '$machine' AND $__timeFilter(Ts) ORDER BY T
         fieldConfig={"defaults": {"custom": {"lineWidth": 1}}, "overrides": []},
         options={"legend": {"showLegend": False}}))
 
+panels.append(panel(15, "$machine 每片晶圓各 step 溫度平均", "timeseries", grid(0, 24, 24, 8), [target("""
+SELECT EndedAt AS time, Step AS metric, Mean AS value
+FROM dbo.StepSummary
+WHERE MachineId = '$machine' AND Sensor = 'Temperature' AND $__timeFilter(EndedAt)
+ORDER BY EndedAt""", "time_series")],
+    fieldConfig={"defaults": {"custom": {"drawStyle": "points", "pointSize": 5}}, "overrides": []}))
+
 panels += [
-    panel(20, "最近告警", "table", grid(0, 24, 14, 9), [target("""
+    panel(20, "最近告警", "table", grid(0, 32, 14, 9), [target("""
 SELECT TOP 30 Ts AS [時間], MachineId AS [機台], FaultType AS [故障], Kind AS [類型], Message AS [訊息]
 FROM dbo.Alerts ORDER BY Ts DESC""")],
         fieldConfig={"defaults": {}, "overrides": [{"matcher": {"id": "byName", "options": "類型"}, "properties": [
             {"id": "mappings", "value": [{"type": "value", "options": {
                 "Fault": {"color": "red", "index": 0}, "Recovery": {"color": "green", "index": 1}}}]},
             {"id": "custom.cellOptions", "value": {"type": "color-text"}}]}]}),
-    panel(21, "最近 lot 良率", "table", grid(14, 24, 10, 9), [target("""
+    panel(21, "最近 lot 良率", "table", grid(14, 32, 10, 9), [target("""
 SELECT TOP 30 CompletedAt AS [完成時間], MachineId AS [機台], LotId AS [Lot], Good AS [良品], Bad AS [不良], Yield * 100 AS [良率]
 FROM dbo.Lots ORDER BY CompletedAt DESC""")],
         fieldConfig={"defaults": {}, "overrides": [{"matcher": {"id": "byName", "options": "良率"}, "properties": [

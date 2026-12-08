@@ -116,6 +116,12 @@ OEE＝稼動率 × 效能 × 良率，每台機台每分鐘算一次：
 - **效能**：晶圓片數 × 理想週期／生產時間，上限 100%。
 - **良率**：良品／總片數。
 
+### 製程情境與每步統計值
+
+每筆資料都帶 `RecipeId`、`Step`、`WaferNo`（例：蝕刻機每片晶圓依序跑 Stabilize、MainEtch、OverEtch、Purge）。晶圓廠的 FDC 與 SPC 是拿「同一份 recipe 的同一步」互相比，不是拿整段時間序列直接比。
+
+每片晶圓做完，Analyzer 對每個 step、每個感測值寫一筆到 `StepSummary`：樣本數、平均、標準差、最小、最大、斜率。這些統計值（summary indicator）就是 SPC 管制圖逐片追蹤的東西，也是做多變量方法（PCA、T²）的前提。它們永久保留；原始資料超過 `Retention:RawDays` 就刪。
+
 ### 故障
 
 | 故障 | 現實原因 | 曲線特徵 | 判斷規則 |

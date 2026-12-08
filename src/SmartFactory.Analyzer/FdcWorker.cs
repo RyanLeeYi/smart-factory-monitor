@@ -21,6 +21,9 @@ public sealed class FdcWorker(
         new BoundedChannelOptions(100_000) { FullMode = BoundedChannelFullMode.DropOldest });
     private readonly FdcPipeline _pipeline = new();
     private readonly AlertPolicy _policy = new(options.AlertCooldown);
+    private readonly StepSummarizer _summarizer = new();
+    private readonly Channel<StepStat> _summaries = Channel.CreateBounded<StepStat>(
+        new BoundedChannelOptions(100_000) { FullMode = BoundedChannelFullMode.DropOldest });
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -45,6 +48,7 @@ public sealed class FdcWorker(
         };
 
         var connectLoop = connection.RunAsync(ct);
+        var summaryLoop = WriteSummariesAsync(ct);
         try
         {
             await foreach (var t in _queue.Reader.ReadAllAsync(ct))
@@ -53,10 +57,38 @@ public sealed class FdcWorker(
                 {
                     if (_policy.Apply(transition) is { } alert) await RaiseAsync(alert, ct);
                 }
+                foreach (var stat in _summarizer.Process(t)) _summaries.Writer.TryWrite(stat);
             }
         }
         catch (OperationCanceledException) { }
         await connectLoop;
+        await summaryLoop;
+    }
+
+    /// <summary>Batches step summaries so 1,000 machines don't mean 1,000 round trips a second.</summary>
+    private async Task WriteSummariesAsync(CancellationToken ct)
+    {
+        var batch = new List<StepStat>();
+        try
+        {
+            while (await _summaries.Reader.WaitToReadAsync(ct))
+            {
+                while (batch.Count < 5000 && _summaries.Reader.TryRead(out var stat)) batch.Add(stat);
+                try
+                {
+                    await StepSummaryStore.WriteAsync(options.ConnectionString, batch, ct);
+                    batch.Clear();
+                }
+                catch (SqlException ex)
+                {
+                    // ponytail: keeps the batch and retries; a long DB outage drops the oldest via the bounded channel.
+                    logger.LogError("Failed to store {Count} step summaries: {Error}", batch.Count, ex.Message);
+                    await Task.Delay(TimeSpan.FromSeconds(2), ct);
+                }
+                await Task.Delay(TimeSpan.FromMilliseconds(500), ct);
+            }
+        }
+        catch (OperationCanceledException) { }
     }
 
     private async Task WarmUpAsync(CancellationToken ct)

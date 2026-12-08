@@ -116,6 +116,12 @@ OEE = Availability x Performance x Quality, computed per tool per minute:
 - **Performance**: wafers x ideal cycle time / productive time, capped at 100%.
 - **Quality**: good wafers / all wafers.
 
+### Process context and step summaries
+
+Every telemetry row carries `RecipeId`, `Step` and `WaferNo` (e.g. Etch runs Stabilize, MainEtch, OverEtch, Purge on each wafer). Fab FDC and SPC compare like with like: the same step of the same recipe, not a raw time series across a whole run.
+
+When a wafer finishes, the Analyzer writes one row per step and sensor to `StepSummary`: count, mean, standard deviation, min, max and slope. These summary indicators are what SPC charts track per wafer, and the input a multivariate method (PCA, T²) would need. They are kept forever; raw telemetry is purged after `Retention:RawDays`.
+
 ### Faults
 
 | Fault | Real-world cause | Signature | Rule |

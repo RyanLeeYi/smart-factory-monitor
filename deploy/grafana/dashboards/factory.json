@@ -374,6 +374,43 @@
       }
     },
     {
+      "id": 15,
+      "title": "$machine 每片晶圓各 step 溫度平均",
+      "type": "timeseries",
+      "datasource": {
+        "type": "mssql",
+        "uid": "smartfactory-mssql"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "mssql",
+            "uid": "smartfactory-mssql"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT EndedAt AS time, Step AS metric, Mean AS value\nFROM dbo.StepSummary\nWHERE MachineId = '$machine' AND Sensor = 'Temperature' AND $__timeFilter(EndedAt)\nORDER BY EndedAt"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "points",
+            "pointSize": 5
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
       "id": 20,
       "title": "最近告警",
       "type": "table",
@@ -383,7 +420,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 24,
+        "y": 32,
         "w": 14,
         "h": 9
       },
@@ -448,7 +485,7 @@
       },
       "gridPos": {
         "x": 14,
-        "y": 24,
+        "y": 32,
         "w": 10,
         "h": 9
       },
