@@ -90,6 +90,28 @@
       "touches": ["README.md", "docs/"],
       "requires": ["F7", "F8"],
       "signed_off": true
+    },
+    {
+      "id": "F11",
+      "name": "製程情境：recipe／step／wafer",
+      "status": "failing",
+      "acceptance": "(1) 每種機台規格帶一份 recipe：RecipeId 與依序的 step 清單（名稱＋占單片週期的比例，比例合計為 1）；Etch＝Stabilize 0.2／MainEtch 0.5／OverEtch 0.2／Purge 0.1，CVD＝Stabilize 0.2／Deposition 0.6／Purge 0.2，Litho＝Align 0.3／Expose 0.5／Unload 0.2；(2) Telemetry 新增 RecipeId、Step、WaferNo（lot 內第幾片，1–25）三個欄位；機台不在 Productive 時三者為 null；(3) 模擬器依單片加工進度決定目前 step；有晶圓完成的那一筆（GoodUnits+BadUnits>0）屬於完成那片的最後一個 step，WaferNo 為完成那片，下一筆起為下一片的第一個 step；(4) Ingest 把三個新欄位寫進 Telemetry 表；既有資料庫啟動時以冪等方式補上欄位（重複啟動不報錯、舊資料該三欄為 NULL）；(5) 不改變感測值的產生方式：同一 seed 下 F7 評估輸出與修改前相同；(6) 單元測試：一片晶圓內 step 依 recipe 順序出現且各 step 秒數比例與 recipe 相符（容許 ±1 秒），WaferNo 在 lot 內從 1 遞增到 25。",
+      "non_goals": "各 step 不同的感測設定值（會連帶要求 F5 改用每個 step 的基準）；SECS/GEM 介面；MES。",
+      "rationale": "業界 FDC 分析的是帶 recipe／step／lot／wafer 標記的 trace，沒有 step 就無法依 step 切段比較；這是面試最可能被問到的缺口（2026-12-08 架構研究）。先只加標記、不改感測值，讓 F5／F7 結果維持不變。",
+      "touches": ["src/SmartFactory.Shared/", "src/SmartFactory.Simulator/", "src/SmartFactory.Ingest/", "tests/SmartFactory.Tests/"],
+      "requires": ["F1", "F2", "F3"],
+      "signed_off": true
+    },
+    {
+      "id": "F12",
+      "name": "每片晶圓 per-step 統計值（summary indicator）",
+      "status": "failing",
+      "acceptance": "(1) Analyzer 以純邏輯的彙總器逐筆接收 telemetry，在一片晶圓完成時，對該片每個 step、每個感測值（Temperature、Pressure、Vibration、Rpm）算出 樣本數、平均、標準差、最小、最大、斜率（每秒變化量，最小平方法；樣本數 1 時斜率與標準差為 0）；(2) 結果寫入 StepSummary 表，鍵為 MachineId＋LotId＋WaferNo＋Step＋Sensor，另存該 step 起訖時間；重寫同一鍵為 upsert 不重複；(3) Analyzer 啟動後每台機台看到的第一片晶圓（可能不完整）不寫入；(4) StepSummary 不受 Retention:RawDays 刪除；(5) Grafana 加一個面板：選定機台最近晶圓各 step 的溫度平均；(6) README（中英）補一段說明 context 與 summary 的用途；(7) 單元測試：已知數列的一片晶圓產出正確的平均／標準差／最小／最大／斜率；啟動後第一片不產出；UnscheduledDown 中斷後恢復的晶圓仍產出一筆完整結果。",
+      "non_goals": "FDC 改用 summary 判斷；PCA／T² 多變量方法；hold lot／停機攔截（interdiction）；Analyzer 重啟時補算中斷那片。",
+      "rationale": "業界 SPC／FDC 主要監控每個 step 的統計值而非逐秒原始值，也是做多變量方法的前提（2026-12-08 架構研究）。用逐筆串流彙總而非回查 DB，代價是重啟時遺失進行中那片，作品集可接受。",
+      "touches": ["src/SmartFactory.Analyzer/", "src/SmartFactory.Shared/Db.cs", "scripts/gen-dashboard.py", "deploy/grafana/dashboards/factory.json", "README.md", "README.zh-TW.md", "tests/SmartFactory.Tests/"],
+      "requires": ["F11", "F4"],
+      "signed_off": true
     }
   ],
   "signed_off_note": "2026-12-08 Ryan 於對話中口頭整批簽核（「當作我簽核直接完成」）"
