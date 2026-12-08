@@ -1,0 +1,24 @@
+# kubectl apply -k deploy   (scripts/k3d-up.ps1 does everything)
+# Lives in deploy/ so the Grafana and Mosquitto files are shared with docker compose, not copied.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: smart-factory
+resources:
+  - k8s/namespace.yaml
+  - k8s/mssql.yaml
+  - k8s/mosquitto.yaml
+  - k8s/apps.yaml
+  - k8s/grafana.yaml
+configMapGenerator:
+  - name: mosquitto-config
+    files: [mosquitto/mosquitto.conf]
+  - name: grafana-datasources
+    files: [grafana/provisioning/datasources/mssql.yml]
+  - name: grafana-dashboard-provider
+    files: [grafana/provisioning/dashboards/factory.yml]
+  - name: grafana-dashboards
+    files: [grafana/dashboards/factory.json]
+images:
+  - { name: smart-factory/simulator, newTag: dev }
+  - { name: smart-factory/ingest, newTag: dev }
+  - { name: smart-factory/analyzer, newTag: dev }

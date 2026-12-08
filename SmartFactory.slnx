@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SmartFactory.Analyzer/SmartFactory.Analyzer.csproj" />
+    <Project Path="src/SmartFactory.Eval/SmartFactory.Eval.csproj" />
+    <Project Path="src/SmartFactory.Ingest/SmartFactory.Ingest.csproj" />
+    <Project Path="src/SmartFactory.Shared/SmartFactory.Shared.csproj" />
+    <Project Path="src/SmartFactory.Simulator/SmartFactory.Simulator.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SmartFactory.Tests/SmartFactory.Tests.csproj" />
+  </Folder>
+</Solution>

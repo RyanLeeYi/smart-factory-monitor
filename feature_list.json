@@ -1,0 +1,95 @@
+{
+  "features": [
+    {
+      "id": "F1",
+      "name": "共用契約與機台規格",
+      "status": "failing",
+      "acceptance": "SmartFactory.Shared 定義：(1) SEMI E10 六態 enum（Productive/Standby/Engineering/ScheduledDown/UnscheduledDown/NonScheduled）；(2) 四種 FaultType（TemperatureDrift/VibrationSpike/PressureDrop/SensorStuck）；(3) Telemetry 訊息含 MessageId、MachineId、MachineType、Timestamp、State、Temperature、Pressure、Vibration、Rpm、LotId、GoodUnits、BadUnits；LotCompleted 訊息含 MessageId、MachineId、LotId、StartedAt、CompletedAt、Good、Bad；(4) Etch/CVD/Litho 三種機台規格（各感測值 nominal 與 sigma、理想週期秒數）；(5) MQTT topic 常數 factory/{machineId}/telemetry 與 factory/{machineId}/lot；(6) MSSQL schema 建立為冪等，多個服務同時啟動不會互相衝突。",
+      "touches": ["src/SmartFactory.Shared/", "src/SmartFactory.Ingest/", "src/SmartFactory.Analyzer/"],
+      "requires": [],
+      "signed_off": true
+    },
+    {
+      "id": "F2",
+      "name": "機台模擬器",
+      "status": "failing",
+      "acceptance": "(1) 預設 6 台機台（ETCH-01/02、CVD-01/02、LITHO-01/02），每秒對每台發一筆 Telemetry（QoS 1）；(2) 機台循環 Standby → Productive（跑 lot）→ Standby，偶發 UnscheduledDown；(3) lot 為 25 片晶圓，片數完成時發 LotCompleted；無故障時每片良品機率 98%、故障中 80%；(4) POST /faults {machineId,type,durationSeconds} 可手動注入故障，機台已有故障或 id/type 無效時回 4xx；GET /faults 列出進行中故障；(5) 設定 RandomFaults=true 時依平均間隔隨機注入，且保留注入紀錄作為評估的 ground truth；(6) MachineCount 可調（壓測用 200 台以上）；GET /stats 回已發送筆數；(7) 同一 seed 產生的序列可重現（單元測試驗證）。",
+      "touches": ["src/SmartFactory.Simulator/"],
+      "requires": ["F1"],
+      "signed_off": true
+    },
+    {
+      "id": "F3",
+      "name": "Ingest 可靠寫入",
+      "status": "failing",
+      "acceptance": "(1) 以持久 session（CleanStart=false、固定 ClientId）＋共享訂閱 $share/ingest/ 收 telemetry 與 lot，QoS 1；(2) 訊息寫入 MSSQL 成功後才 ACK（手動確認），DB 失敗不 ACK 並重試；(3) Telemetry 以 MessageId 唯一索引（IGNORE_DUP_KEY）去重，重送不重複；(4) 無法解析的訊息記 log 後 ACK 丟棄，不卡住佇列；(5) 整合測試（Testcontainers：MSSQL＋Mosquitto）：發 100 筆 → 停 ingest → 再發 100 筆新訊息＋50 筆重複 MessageId → 重啟 ingest，最終 DB 恰為 200 筆。",
+      "touches": ["src/SmartFactory.Ingest/", "tests/SmartFactory.Tests/"],
+      "requires": ["F1"],
+      "signed_off": true
+    },
+    {
+      "id": "F4",
+      "name": "OEE 每分鐘彙總與保留期",
+      "status": "failing",
+      "acceptance": "(1) OeeCalculator：計畫時間＝扣除 NonScheduled 與 ScheduledDown 的秒數；稼動率＝Productive 秒數/計畫時間；效能＝(良品+不良)×理想週期/Productive 秒數（上限 1）；良率＝良品/總數（無產出時為 1）；OEE＝三者相乘；單元測試涵蓋停機、跑慢、不良、無產出、全停機各情境；(2) Analyzer 背景服務每分鐘把已結束分鐘的原始資料彙總寫入 OeeMinute（MachineId+Minute 主鍵，重跑為 upsert 不重複）；(3) 原始 Telemetry 保留天數由設定 Retention:RawDays 控制（預設 7），定期分批刪除過期資料；OeeMinute 不刪。",
+      "touches": ["src/SmartFactory.Analyzer/", "tests/SmartFactory.Tests/"],
+      "requires": ["F1"],
+      "signed_off": true
+    },
+    {
+      "id": "F5",
+      "name": "FDC 故障偵測與分類",
+      "status": "failing",
+      "acceptance": "(1) 依機台規格用規則＋統計偵測並分類四種故障：溫度漂移（近 10 筆平均 > nominal+2.5σ）、震動突波（單筆 > nominal+6σ）、壓力下降（近 5 筆平均 < nominal−3σ）、感測器卡值（任一感測值連續 10 筆完全相同；卡值時不另報同感測器的漂移）；(2) 遲滯：觸發即進入故障，連續 10 筆未觸發才解除；(3) 單元測試對每種故障各有一條觸發與一條不誤報的案例。",
+      "touches": ["src/SmartFactory.Analyzer/", "tests/SmartFactory.Tests/"],
+      "requires": ["F1"],
+      "signed_off": true
+    },
+    {
+      "id": "F6",
+      "name": "告警冷卻、恢復通知與 LINE",
+      "status": "failing",
+      "acceptance": "(1) 故障開始時發告警；同機台同故障 10 分鐘內只發一次；(2) 該次故障有發過告警時，解除後發一則恢復通知；(3) 告警寫入 Alerts 表；設定了 LINE channel access token 與收件者時推送 LINE，未設定時只寫 log；token 只從環境變數讀取、不進 repo；(4) Analyzer 直接訂閱 MQTT，啟動時從 DB 補讀最近 5 分鐘資料暖機（暖機期間不發告警）並從 Alerts 表載入冷卻狀態；(5) 單元測試涵蓋冷卻與恢復；整合測試：對運轉中機台注入震動突波，5 秒內 Alerts 表出現該機台告警。",
+      "touches": ["src/SmartFactory.Analyzer/", "tests/SmartFactory.Tests/"],
+      "requires": ["F5"],
+      "signed_off": true
+    },
+    {
+      "id": "F7",
+      "name": "FDC 評估（precision／recall）",
+      "status": "failing",
+      "acceptance": "(1) SmartFactory.Eval 以模擬器引擎（隨機故障、固定 seed）離線模擬至少 24 小時 6 台機台，餵給 FDC，對照注入紀錄算出各故障類別的 precision、recall、平均偵測延遲並印成表格；偵測在 [故障開始, 故障結束+30 秒] 內且類別相同才算命中；(2) 測試斷言每一類 recall ≥ 0.9、precision ≥ 0.8。",
+      "touches": ["src/SmartFactory.Eval/", "tests/SmartFactory.Tests/"],
+      "requires": ["F2", "F5"],
+      "signed_off": true
+    },
+    {
+      "id": "F8",
+      "name": "Grafana 看板與 docker compose 一行起",
+      "status": "failing",
+      "acceptance": "(1) docker compose 啟動 mssql、mosquitto、simulator、ingest、analyzer、grafana；密碼來自 .env（gitignore），repo 只放 .env.example；(2) Grafana datasource 與 dashboard 以 provisioning 檔自動載入，dashboard 含：各機台 OEE 趨勢、機台目前狀態、選定機台的感測值曲線、最近告警、最近 lot 良率；(3) init.ps1 一行完成：缺 .env 時產生隨機密碼、docker compose up -d --build；(4) 啟動後 2 分鐘內 OeeMinute 有資料、Grafana 面板有圖。",
+      "touches": ["deploy/", "Dockerfile", "docker-compose.yml", "init.ps1", ".env.example"],
+      "requires": ["F2", "F3", "F4", "F6"],
+      "signed_off": true
+    },
+    {
+      "id": "F9",
+      "name": "k3d 部署",
+      "status": "failing",
+      "acceptance": "(1) deploy/k8s 以純 YAML（kustomize）定義所有元件，ingest 3 副本、analyzer 1 副本；(2) Grafana 設定沿用 F8 的 provisioning 檔，不複製一份；(3) 密碼以 K8s Secret 由 .env 建立，不進 repo；(4) scripts/k3d-up.ps1 一行完成：建叢集、建置並匯入映像、套用設定；(5) 套用後所有 Pod Ready、OeeMinute 有資料。",
+      "touches": ["deploy/k8s/", "scripts/"],
+      "requires": ["F8"],
+      "signed_off": true
+    },
+    {
+      "id": "F10",
+      "name": "README 作品集說明",
+      "status": "failing",
+      "acceptance": "README 含：要解的問題、架構圖（Mermaid）、SEMI E10／OEE／FDC 簡述、快速開始（compose 與 k3d 各一行）、手動注入故障的指令範例、評估結果表（取自 F7 實際輸出）、可靠性設計說明（QoS 1＋寫入後 ACK＋唯一索引去重＋共享訂閱）、壓測方法、GIF 位置（docs/demo.gif，可先留待補說明）。",
+      "touches": ["README.md", "docs/"],
+      "requires": ["F7", "F8"],
+      "signed_off": true
+    }
+  ],
+  "signed_off_note": "2026-12-08 Ryan 於對話中口頭整批簽核（「當作我簽核直接完成」）"
+}

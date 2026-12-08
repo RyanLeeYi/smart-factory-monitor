@@ -1,0 +1,44 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: mssql-data }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 5Gi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: mssql }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: mssql } }
+  template:
+    metadata: { labels: { app: mssql } }
+    spec:
+      securityContext: { fsGroup: 10001 }
+      containers:
+        - name: mssql
+          image: mcr.microsoft.com/mssql/server:2022-latest
+          ports: [{ containerPort: 1433 }]
+          env:
+            - { name: ACCEPT_EULA, value: "Y" }
+            - { name: MSSQL_PID, value: Developer }
+            - name: MSSQL_SA_PASSWORD
+              valueFrom: { secretKeyRef: { name: factory-secrets, key: MSSQL_SA_PASSWORD } }
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1'"]
+            initialDelaySeconds: 15
+            periodSeconds: 5
+          resources: { requests: { memory: 2Gi } }
+          volumeMounts: [{ name: data, mountPath: /var/opt/mssql }]
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: mssql-data }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: mssql }
+spec:
+  selector: { app: mssql }
+  ports: [{ port: 1433 }]

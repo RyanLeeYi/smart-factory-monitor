@@ -1,0 +1,14 @@
+apiVersion: 1
+datasources:
+  - name: SmartFactory
+    uid: smartfactory-mssql
+    type: mssql
+    url: ${MSSQL_HOST}:1433
+    # ponytail: dashboards read as sa; add a read-only login before exposing Grafana beyond localhost
+    user: sa
+    isDefault: true
+    jsonData:
+      database: SmartFactory
+      encrypt: "false"
+    secureJsonData:
+      password: ${MSSQL_SA_PASSWORD}

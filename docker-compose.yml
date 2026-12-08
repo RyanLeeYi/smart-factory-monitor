@@ -1,0 +1,79 @@
+name: smart-factory
+
+x-db: &db
+  ConnectionStrings__Factory: "Server=mssql;Database=SmartFactory;User Id=sa;Password=${MSSQL_SA_PASSWORD:?set MSSQL_SA_PASSWORD in .env};TrustServerCertificate=true"
+  Mqtt__Host: mosquitto
+
+services:
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD}
+    ports: ["14330:1433"]
+    volumes: [mssql-data:/var/opt/mssql]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' || exit 1"]
+      interval: 5s
+      retries: 30
+      start_period: 15s
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    ports: ["1883:1883"]
+    volumes:
+      - ./deploy/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mosquitto-data:/mosquitto/data
+
+  simulator:
+    build: { context: ., args: { PROJECT: Simulator } }
+    image: smart-factory/simulator
+    environment:
+      Mqtt__Host: mosquitto
+      Simulator__MachineCount: ${MACHINE_COUNT:-6}
+      Simulator__RandomFaults: ${RANDOM_FAULTS:-true}
+    ports: ["5080:8080"]
+    depends_on: [mosquitto]
+
+  ingest:
+    build: { context: ., args: { PROJECT: Ingest } }
+    image: smart-factory/ingest
+    environment:
+      <<: *db
+      Ingest__ClientId: ingest-compose
+    depends_on:
+      mssql: { condition: service_healthy }
+      mosquitto: { condition: service_started }
+
+  analyzer:
+    build: { context: ., args: { PROJECT: Analyzer } }
+    image: smart-factory/analyzer
+    environment:
+      <<: *db
+      Retention__RawDays: ${RAW_RETENTION_DAYS:-7}
+      Line__ChannelAccessToken: ${LINE_CHANNEL_ACCESS_TOKEN:-}
+      Line__To: ${LINE_TO:-}
+    depends_on:
+      mssql: { condition: service_healthy }
+      mosquitto: { condition: service_started }
+
+  grafana:
+    image: grafana/grafana:12.0.0
+    environment:
+      MSSQL_HOST: mssql
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/factory.json
+    ports: ["${GRAFANA_PORT:-3300}:3000"]
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      mssql: { condition: service_healthy }
+
+volumes:
+  mssql-data:
+  mosquitto-data:
