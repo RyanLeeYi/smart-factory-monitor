@@ -44,6 +44,8 @@ public static class AnalyzerHost
         {
             builder.Services.AddSingleton<IAlertNotifier, LogNotifier>();
         }
+        builder.Services.AddSingleton<LatestTelemetry>();
+        if (!string.IsNullOrWhiteSpace(config["Redis:Connection"])) builder.Services.AddHostedService<LiveStateWorker>();
         builder.Services.AddHostedService<FdcWorker>();
         builder.Services.AddHostedService<OeeWorker>();
         return builder.Build();

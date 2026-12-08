@@ -82,6 +82,7 @@ spec:
             - { name: ConnectionStrings__Factory, value: "Server=mssql;Database=SmartFactory;User Id=sa;Password=$(MSSQL_SA_PASSWORD);TrustServerCertificate=true" }
             - { name: Mqtt__Host, value: mosquitto }
             - { name: Retention__RawDays, value: "7" }
+            - { name: Redis__Connection, value: "redis:6379" }
             - name: Line__ChannelAccessToken
               valueFrom: { secretKeyRef: { name: factory-secrets, key: LINE_CHANNEL_ACCESS_TOKEN, optional: true } }
             - name: Line__To

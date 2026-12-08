@@ -72,3 +72,21 @@ public sealed class StepSummaryTests
         Assert.Single(stats, x => x.Step == "Purge" && x.Sensor == "Temperature");
     }
 }
+
+public sealed class LatestTelemetryTests
+{
+    [Fact]
+    public void KeepsOnlyNewestPerMachine_WithinOneFlush()
+    {
+        var latest = new LatestTelemetry();
+        latest.Add(Etch(1) with { Temperature = 1 });
+        latest.Add(Etch(3) with { Temperature = 3 });
+        latest.Add(Etch(2) with { Temperature = 2 }); // late, older sample must not win
+        latest.Add(Etch(1) with { MachineId = "ETCH-02" });
+
+        var drained = latest.Drain();
+        Assert.Equal(2, drained.Count);
+        Assert.Equal(3, drained.Single(t => t.MachineId == "ETCH-01").Temperature);
+        Assert.Empty(latest.Drain()); // drained means the next flush starts empty
+    }
+}

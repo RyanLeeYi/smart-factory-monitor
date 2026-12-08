@@ -1,0 +1,6 @@
+apiVersion: 1
+datasources:
+  - name: Redis
+    uid: smartfactory-redis
+    type: redis-datasource
+    url: redis://${REDIS_HOST}:6379

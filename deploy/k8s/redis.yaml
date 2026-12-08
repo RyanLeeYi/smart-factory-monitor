@@ -1,0 +1,24 @@
+# Live-state cache for the "current state" panel. ponytail: no password or persistence, cluster-internal only.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: redis }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: redis } }
+  template:
+    metadata: { labels: { app: redis } }
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          # Keeps hashes as listpacks (insertion order) up to 4,096 machines; see LiveStateWorker.HeaderField.
+          args: ["--hash-max-listpack-entries", "4096"]
+          ports: [{ containerPort: 6379 }]
+          readinessProbe: { tcpSocket: { port: 6379 } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: redis }
+spec:
+  selector: { app: redis }
+  ports: [{ port: 6379 }]

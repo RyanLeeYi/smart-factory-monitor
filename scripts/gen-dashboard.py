@@ -2,6 +2,11 @@
 import json, pathlib
 
 DS = {"type": "mssql", "uid": "smartfactory-mssql"}
+REDIS = {"type": "redis-datasource", "uid": "smartfactory-redis"}
+LIVE = ["State", "LotId", "Temperature", "Pressure", "Vibration", "Ts"]
+# After transpose + join, each column is named "<frame name> <header>", e.g. "hgetall State".
+LIVE_LABELS = {"Field": "機台", **{f"hgetall {k}": v for k, v in {
+    "State": "狀態", "LotId": "Lot", "Temperature": "溫度", "Pressure": "壓力", "Vibration": "震動", "Ts": "更新時間"}.items()}}
 
 def target(sql, fmt="table", ref="A"):
     return {"refId": ref, "datasource": DS, "format": fmt, "rawQuery": True, "editorMode": "code", "rawSql": sql}
@@ -35,12 +40,15 @@ GROUP BY MachineId ORDER BY MachineId""")],
         fieldConfig={"defaults": PCT, "overrides": []},
         options={"orientation": "horizontal", "displayMode": "gradient", "showUnfilled": True,
                  "reduceOptions": {"values": True, "calcs": [], "fields": "/^OEE$/"}}),
-    panel(2, "機台目前狀態（SEMI E10）", "table", grid(12, 0, 12, 8), [target("""
-SELECT MachineId AS [機台], State AS [狀態], LotId AS [Lot],
-       ROUND(Temperature, 2) AS [溫度], ROUND(Pressure, 2) AS [壓力], ROUND(Vibration, 2) AS [震動], Ts AS [更新時間]
-FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY MachineId ORDER BY Ts DESC) AS rn
-      FROM dbo.Telemetry WHERE Ts > DATEADD(minute, -2, SYSUTCDATETIME())) AS x
-WHERE rn = 1 ORDER BY MachineId""")],
+    # Reads Redis, not SQL (F13): one hash per field, field name = machine id.
+    panel(2, "機台目前狀態（SEMI E10，Redis）", "table", grid(12, 0, 12, 8),
+        [{"refId": f, "datasource": REDIS, "type": "command", "command": "hgetall", "keyName": f"live:{f}"} for f in LIVE],
+        datasource=REDIS,
+        transformations=[
+            {"id": "transpose", "options": {}},
+            {"id": "joinByField", "options": {"byField": "Field", "mode": "outer"}},
+            {"id": "organize", "options": {"renameByName": LIVE_LABELS}},
+        ],
         fieldConfig={"defaults": {}, "overrides": [{"matcher": {"id": "byName", "options": "狀態"}, "properties": [
             {"id": "mappings", "value": [STATE_COLORS]},
             {"id": "custom.cellOptions", "value": {"type": "color-background"}}]}]}),
@@ -85,7 +93,8 @@ FROM dbo.Lots ORDER BY CompletedAt DESC""")],
 
 for p in panels:
     for t in p["targets"]:
-        t["rawSql"] = t["rawSql"].strip()
+        if "rawSql" in t:
+            t["rawSql"] = t["rawSql"].strip()
 
 dashboard = {
     "uid": "smart-factory", "title": "Smart Factory — 設備監控與 FDC", "schemaVersion": 39,

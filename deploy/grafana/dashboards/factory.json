@@ -94,11 +94,11 @@
     },
     {
       "id": 2,
-      "title": "機台目前狀態（SEMI E10）",
+      "title": "機台目前狀態（SEMI E10，Redis）",
       "type": "table",
       "datasource": {
-        "type": "mssql",
-        "uid": "smartfactory-mssql"
+        "type": "redis-datasource",
+        "uid": "smartfactory-redis"
       },
       "gridPos": {
         "x": 12,
@@ -108,15 +108,91 @@
       },
       "targets": [
         {
-          "refId": "A",
+          "refId": "State",
           "datasource": {
-            "type": "mssql",
-            "uid": "smartfactory-mssql"
+            "type": "redis-datasource",
+            "uid": "smartfactory-redis"
           },
-          "format": "table",
-          "rawQuery": true,
-          "editorMode": "code",
-          "rawSql": "SELECT MachineId AS [機台], State AS [狀態], LotId AS [Lot],\n       ROUND(Temperature, 2) AS [溫度], ROUND(Pressure, 2) AS [壓力], ROUND(Vibration, 2) AS [震動], Ts AS [更新時間]\nFROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY MachineId ORDER BY Ts DESC) AS rn\n      FROM dbo.Telemetry WHERE Ts > DATEADD(minute, -2, SYSUTCDATETIME())) AS x\nWHERE rn = 1 ORDER BY MachineId"
+          "type": "command",
+          "command": "hgetall",
+          "keyName": "live:State"
+        },
+        {
+          "refId": "LotId",
+          "datasource": {
+            "type": "redis-datasource",
+            "uid": "smartfactory-redis"
+          },
+          "type": "command",
+          "command": "hgetall",
+          "keyName": "live:LotId"
+        },
+        {
+          "refId": "Temperature",
+          "datasource": {
+            "type": "redis-datasource",
+            "uid": "smartfactory-redis"
+          },
+          "type": "command",
+          "command": "hgetall",
+          "keyName": "live:Temperature"
+        },
+        {
+          "refId": "Pressure",
+          "datasource": {
+            "type": "redis-datasource",
+            "uid": "smartfactory-redis"
+          },
+          "type": "command",
+          "command": "hgetall",
+          "keyName": "live:Pressure"
+        },
+        {
+          "refId": "Vibration",
+          "datasource": {
+            "type": "redis-datasource",
+            "uid": "smartfactory-redis"
+          },
+          "type": "command",
+          "command": "hgetall",
+          "keyName": "live:Vibration"
+        },
+        {
+          "refId": "Ts",
+          "datasource": {
+            "type": "redis-datasource",
+            "uid": "smartfactory-redis"
+          },
+          "type": "command",
+          "command": "hgetall",
+          "keyName": "live:Ts"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "transpose",
+          "options": {}
+        },
+        {
+          "id": "joinByField",
+          "options": {
+            "byField": "Field",
+            "mode": "outer"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "Field": "機台",
+              "hgetall State": "狀態",
+              "hgetall LotId": "Lot",
+              "hgetall Temperature": "溫度",
+              "hgetall Pressure": "壓力",
+              "hgetall Vibration": "震動",
+              "hgetall Ts": "更新時間"
+            }
+          }
         }
       ],
       "fieldConfig": {

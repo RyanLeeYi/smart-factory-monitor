@@ -8,12 +8,13 @@ resources:
   - k8s/mssql.yaml
   - k8s/mosquitto.yaml
   - k8s/apps.yaml
+  - k8s/redis.yaml
   - k8s/grafana.yaml
 configMapGenerator:
   - name: mosquitto-config
     files: [mosquitto/mosquitto.conf]
   - name: grafana-datasources
-    files: [grafana/provisioning/datasources/mssql.yml]
+    files: [grafana/provisioning/datasources/mssql.yml, grafana/provisioning/datasources/redis.yml]
   - name: grafana-dashboard-provider
     files: [grafana/provisioning/dashboards/factory.yml]
   - name: grafana-dashboards

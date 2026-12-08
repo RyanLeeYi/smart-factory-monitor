@@ -97,7 +97,9 @@ flowchart LR
     ING -- "SqlBulkCopy" --> DB[(SQL Server)]
     ANA --> DB
     ANA -- "推播" --> LINE[LINE]
+    ANA -- "每秒最新狀態" --> REDIS[(Redis)]
     DB --> GRAF[Grafana]
+    REDIS -- "目前狀態面板" --> GRAF
 ```
 
 | 專案 | 負責 |
@@ -172,7 +174,8 @@ dotnet run --project src/SmartFactory.Eval   # 6 台、模擬 24 小時、seed 4
 
 要重做壓測：把 `.env` 的 `MACHINE_COUNT` 改成 1000，`docker compose up -d simulator`，再比對 `GET http://localhost:5080/stats` 和 `dbo.Telemetry` 的筆數。
 
-- **看板查詢速度**（`scripts/bench-dashboard.sql`，每個查詢跑 20 次，平均／p95）：6 台機台時每個面板都在 10 ms 以內。1,000 台跑 30 分鐘（250 萬筆感測資料）後，最慢的面板是 101／126 ms，每 5 秒刷新一次約花 0.4 秒資料庫時間。這個規模不需要在看板前面加 Redis 快取。
+- **看板查詢速度**（`scripts/bench-dashboard.sql`，每個查詢跑 20 次，平均／p95）：6 台機台時每個面板都在 10 ms 以內。1,000 台跑 30 分鐘（250 萬筆感測資料）後，最慢的面板是 101／126 ms，每 5 秒刷新一次約花 0.4 秒資料庫時間。這個規模單靠 SQL 就夠快。
+- **Redis 即時狀態**（經 Grafana `/api/ds/query`，20 次，平均／p95，1,000 台）：「機台目前狀態」面板從 Redis 讀要 81／104 ms，從 SQL 讀要 156／245 ms（其中 SQL 本身 75／109 ms）。加 Redis 不是為了快，而是讓大家一直開著的那個面板，不再去查正被 Ingest 每秒寫入 1,000 筆的資料庫。Analyzer 每秒把每台最新數值寫進 Redis 一次；Redis 掛掉時 FDC、告警、OEE 照常運作，只有那個面板停在最後的值。
 
 ## 開發
 

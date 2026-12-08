@@ -54,13 +54,22 @@ services:
       Retention__RawDays: ${RAW_RETENTION_DAYS:-7}
       Line__ChannelAccessToken: ${LINE_CHANNEL_ACCESS_TOKEN:-}
       Line__To: ${LINE_TO:-}
+      Redis__Connection: redis:6379
     depends_on:
       mssql: { condition: service_healthy }
       mosquitto: { condition: service_started }
 
+  # Live-state cache: the "current state" panel reads here instead of the database being written to.
+  # ponytail: no password or persistence; it is not published to the host and rebuilds within a second.
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--hash-max-listpack-entries", "4096"]
+
   grafana:
     image: grafana/grafana:12.0.0
     environment:
+      GF_INSTALL_PLUGINS: redis-datasource
+      REDIS_HOST: redis
       MSSQL_HOST: mssql
       MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
@@ -73,6 +82,7 @@ services:
       - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
     depends_on:
       mssql: { condition: service_healthy }
+      redis: { condition: service_started }
 
 volumes:
   mssql-data:

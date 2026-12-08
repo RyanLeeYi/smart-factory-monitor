@@ -97,7 +97,9 @@ flowchart LR
     ING -- "SqlBulkCopy" --> DB[(SQL Server)]
     ANA --> DB
     ANA -- "push" --> LINE[LINE]
+    ANA -- "latest state, 1/s" --> REDIS[(Redis)]
     DB --> GRAF[Grafana]
+    REDIS -- "current-state panel" --> GRAF
 ```
 
 | Project | Responsibility |
@@ -172,7 +174,8 @@ Verified with real infrastructure:
 
 To repeat the load test, set `MACHINE_COUNT=1000` in `.env`, run `docker compose up -d simulator`, and compare `GET http://localhost:5080/stats` with the row count in `dbo.Telemetry`.
 
-- **Dashboard queries** (`scripts/bench-dashboard.sql`, 20 runs each, average / p95): at 6 tools every panel is under 10 ms. After 30 minutes at 1,000 tools (2.5 M telemetry rows), the slowest panel is 101 / 126 ms, and one 5-second refresh costs about 0.4 s of database time. A Redis cache in front of the dashboard is not needed at this scale.
+- **Dashboard queries** (`scripts/bench-dashboard.sql`, 20 runs each, average / p95): at 6 tools every panel is under 10 ms. After 30 minutes at 1,000 tools (2.5 M telemetry rows), the slowest panel is 101 / 126 ms, and one 5-second refresh costs about 0.4 s of database time. SQL alone is fast enough at this scale.
+- **Redis live state** (Grafana `/api/ds/query`, 20 runs, average / p95, 1,000 tools): the current-state panel takes 81 / 104 ms from Redis versus 156 / 245 ms from SQL (75 / 109 ms of that is the SQL itself). The speed-up is not why Redis is there: the point is that the panel everyone keeps open no longer queries the database that ingest is writing 1,000 rows a second into. The Analyzer writes each tool's latest values once a second; if Redis is down, FDC, alerts and OEE keep running and only that panel goes stale.
 
 ## Development
 

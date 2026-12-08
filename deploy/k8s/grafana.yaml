@@ -13,6 +13,8 @@ spec:
           ports: [{ containerPort: 3000 }]
           env:
             - { name: MSSQL_HOST, value: mssql }
+            - { name: REDIS_HOST, value: redis }
+            - { name: GF_INSTALL_PLUGINS, value: redis-datasource }
             - name: MSSQL_SA_PASSWORD
               valueFrom: { secretKeyRef: { name: factory-secrets, key: MSSQL_SA_PASSWORD } }
             - name: GF_SECURITY_ADMIN_PASSWORD

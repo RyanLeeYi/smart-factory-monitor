@@ -15,6 +15,7 @@ public sealed class FdcWorker(
     AnalyzerOptions options,
     MqttSettings mqtt,
     IAlertNotifier notifier,
+    LatestTelemetry latest,
     ILogger<FdcWorker> logger) : BackgroundService
 {
     private readonly Channel<Telemetry> _queue = Channel.CreateBounded<Telemetry>(
@@ -58,6 +59,7 @@ public sealed class FdcWorker(
                     if (_policy.Apply(transition) is { } alert) await RaiseAsync(alert, ct);
                 }
                 foreach (var stat in _summarizer.Process(t)) _summaries.Writer.TryWrite(stat);
+                latest.Add(t);
             }
         }
         catch (OperationCanceledException) { }
