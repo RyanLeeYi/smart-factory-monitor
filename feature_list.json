@@ -113,6 +113,17 @@
       "touches": ["src/SmartFactory.Analyzer/", "src/SmartFactory.Shared/Db.cs", "scripts/gen-dashboard.py", "deploy/grafana/dashboards/factory.json", "README.md", "README.zh-TW.md", "tests/SmartFactory.Tests/"],
       "requires": ["F11", "F4"],
       "signed_off": true
+    },
+    {
+      "id": "F13",
+      "name": "Redis 即時狀態快取（看板讀取與寫入分離）",
+      "status": "failing",
+      "acceptance": "(1) docker compose 新增 redis 服務，不對主機開 port；deploy/k8s 同步新增 Redis 的 Deployment 與 Service；(2) Analyzer 把收到的 telemetry 依機台合併，每秒一次批次把每台最新的 State、LotId、Step、WaferNo、Temperature、Pressure、Vibration、Rpm、Ts 寫入 Redis（每個欄位一個 hash，field 為 MachineId）；連線位置由設定 Redis:Connection 決定，未設定時不寫 Redis；(3) Redis 未啟動或斷線時 Analyzer 的 FDC、告警、OEE、StepSummary 照常運作，記 warning，Redis 恢復後自動續寫；(4) Grafana 以 provisioning 安裝並設定 Redis datasource，「機台目前狀態」面板改從 Redis 讀取，欄位維持 機台、狀態、Lot、溫度、壓力、震動、更新時間，並保留狀態色塊；(5) 量測：在 1,000 台機台下，以與 bench-dashboard.sql 相同的方法（20 次，平均與 p95）量 Redis 版面板的查詢時間，與 SQL 版（75／109 ms）並列寫進中英 README；README 明寫「1,000 台規模下 SQL 已夠快，Redis 的用途是讓看板讀取不打寫入中的資料庫」；(6) 單元測試：同一秒內同一台機台收到多筆時，只寫最新一筆。",
+      "non_goals": "其他面板改走 Redis；Redis 密碼、持久化與高可用；機台下線後自動清掉 Redis 裡的舊值。",
+      "rationale": "2026-12-08 Ryan 決定加入。量測顯示 1,000 台時 SQL 最慢 101 ms、不需要快取，因此定位為「讀寫分離」的設計示範並把對照數字公開，避免面試時被問「為什麼要加」答不出來。只改最常被看的即時狀態面板，其他面板留在 SQL。",
+      "touches": ["src/SmartFactory.Analyzer/", "docker-compose.yml", "deploy/grafana/provisioning/", "deploy/k8s/", "scripts/gen-dashboard.py", "deploy/grafana/dashboards/factory.json", "README.md", "README.zh-TW.md", "tests/SmartFactory.Tests/"],
+      "requires": ["F8", "F9"],
+      "signed_off": true
     }
   ],
   "signed_off_note": "2026-12-08 Ryan 於對話中口頭整批簽核（「當作我簽核直接完成」）"
