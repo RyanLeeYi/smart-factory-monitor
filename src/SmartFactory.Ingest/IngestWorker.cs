@@ -171,10 +171,15 @@ public sealed class IngestWorker(
         table.Columns.Add("LotId", typeof(string));
         table.Columns.Add("GoodUnits", typeof(int));
         table.Columns.Add("BadUnits", typeof(int));
+        table.Columns.Add("RecipeId", typeof(string));
+        table.Columns.Add("Step", typeof(string));
+        table.Columns.Add("WaferNo", typeof(byte));
         foreach (var t in rows)
         {
             table.Rows.Add(t.MessageId, t.MachineId, t.MachineType, t.Timestamp.UtcDateTime, t.State.ToString(),
-                t.Temperature, t.Pressure, t.Vibration, t.Rpm, (object?)t.LotId ?? DBNull.Value, t.GoodUnits, t.BadUnits);
+                t.Temperature, t.Pressure, t.Vibration, t.Rpm, (object?)t.LotId ?? DBNull.Value, t.GoodUnits, t.BadUnits,
+                (object?)t.RecipeId ?? DBNull.Value, (object?)t.Step ?? DBNull.Value,
+                t.WaferNo is { } w ? (byte)w : DBNull.Value);
         }
         return table;
     }

@@ -98,3 +98,45 @@ public sealed class EvaluationTests
         });
     }
 }
+
+public sealed class ProcessContextTests
+{
+    [Fact]
+    public void Wafers_FollowRecipeSteps_AndCountOneTo25()
+    {
+        var engine = new SimulatorEngine(new SimulatorOptions { Seed = 7, RandomFaults = false });
+        var rows = new List<Telemetry>();
+        for (var s = 0; s < 3600; s++)
+            rows.AddRange(engine.Tick(T0.AddSeconds(s)).Telemetry.Where(t => t.MachineId == "ETCH-01"));
+
+        var recipe = MachineProfiles.Etch.Recipe;
+        var stepNames = recipe.Steps.Select(x => x.Name).ToList();
+        Assert.All(rows.Where(r => r.State != E10State.Productive),
+            r => Assert.True(r.RecipeId is null && r.Step is null && r.WaferNo is null));
+
+        var productive = rows.Where(r => r.State == E10State.Productive).ToList();
+        Assert.All(productive, r => Assert.Equal(recipe.Id, r.RecipeId));
+
+        // Each complete lot numbers its wafers 1..25 in order.
+        var lots = productive.GroupBy(r => r.LotId).Where(g => g.Any(r => r.WaferNo == MachineSim.WafersPerLot)
+                                                              && g.First().WaferNo == 1).ToList();
+        Assert.NotEmpty(lots);
+        foreach (var lot in lots)
+            Assert.Equal(Enumerable.Range(1, MachineSim.WafersPerLot), lot.Select(r => r.WaferNo!.Value).Distinct());
+
+        // Within a wafer: steps appear in recipe order, durations match fractions (+-1 s).
+        foreach (var wafer in productive.GroupBy(r => (r.LotId, r.WaferNo)))
+        {
+            var order = wafer.Select(r => stepNames.IndexOf(r.Step!)).ToList();
+            Assert.Equal(order.OrderBy(i => i), order);
+            // A breakdown stalls the wafer mid-step; only uninterrupted wafers have clean durations.
+            var total = wafer.Count();
+            if (wafer.Key.WaferNo == 1) continue; // lot-start second carries no progress
+            if ((wafer.Last().Timestamp - wafer.First().Timestamp).TotalSeconds != total - 1) continue;
+            foreach (var step in recipe.Steps)
+                // 1.5 s: at 1 Hz the wafer-change second is shared by two wafers.
+                Assert.True(Math.Abs(wafer.Count(r => r.Step == step.Name) - step.Fraction * total) <= 1.5,
+                    $"{wafer.Key} {step.Name}: {string.Join(",", wafer.Select(r => r.Step))}");
+        }
+    }
+}

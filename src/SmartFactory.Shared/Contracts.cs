@@ -20,7 +20,10 @@ public sealed record Telemetry(
     double Rpm,
     string? LotId,
     int GoodUnits,
-    int BadUnits);
+    int BadUnits,
+    string? RecipeId = null,
+    string? Step = null,
+    int? WaferNo = null);
 
 public sealed record LotCompleted(
     Guid MessageId,

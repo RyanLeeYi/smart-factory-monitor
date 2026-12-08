@@ -29,6 +29,10 @@ public static class Db
             CREATE UNIQUE NONCLUSTERED INDEX UX_Telemetry_MessageId ON dbo.Telemetry (MessageId) WITH (IGNORE_DUP_KEY = ON);
         END
 
+        -- F11 process context; ALTER (not CREATE) so existing databases upgrade in place.
+        IF COL_LENGTH('dbo.Telemetry', 'RecipeId') IS NULL
+            ALTER TABLE dbo.Telemetry ADD RecipeId varchar(32) NULL, Step varchar(24) NULL, WaferNo tinyint NULL;
+
         IF OBJECT_ID('dbo.Lots') IS NULL
         BEGIN
             CREATE TABLE dbo.Lots (

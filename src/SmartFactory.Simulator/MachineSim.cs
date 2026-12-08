@@ -59,11 +59,25 @@ public sealed class MachineSim(string id, MachineProfile profile, Random rng)
         _transferThisSecond = false;
         if (_secondsSinceLotStart < int.MaxValue) _secondsSinceLotStart++;
         var (good, bad, lot) = AdvanceState(now);
+        // The lot's last wafer finished during this second: report it as still processing that lot.
+        var state = lot is null ? _state : E10State.Productive;
+        var lotId = lot?.LotId ?? _lotId;
+        var (recipeId, step, waferNo) = state == E10State.Productive ? Context(good + bad > 0) : (null, null, null);
         var telemetry = new Telemetry(
-            Guid.NewGuid(), Id, Profile.Type, now, _state,
+            Guid.NewGuid(), Id, Profile.Type, now, state,
             Temperature(now), Pressure(now), Vibration(), Sample(Profile.Rpm),
-            _lotId, good, bad);
+            lotId, good, bad, recipeId, step, waferNo);
         return (telemetry, lot);
+    }
+
+    /// <summary>A wafer-completion second belongs to the finished wafer's last step.</summary>
+    private (string?, string?, int?) Context(bool waferCompleted)
+    {
+        var recipe = Profile.Recipe;
+        var done = _lotGood + _lotBad;
+        return waferCompleted
+            ? (recipe.Id, recipe.Steps[^1].Name, done)
+            : (recipe.Id, recipe.StepAt(_progress - _speed / Profile.IdealCycleSeconds / 2).Name, done + 1); // mid-second progress
     }
 
     private (int Good, int Bad, LotCompleted? Lot) AdvanceState(DateTimeOffset now)
