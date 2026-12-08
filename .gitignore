@@ -6,3 +6,4 @@ TestResults/
 .env
 .harness/trace.jsonl
 .harness/trace.lock
+.harness/

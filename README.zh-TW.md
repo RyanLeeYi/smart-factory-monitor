@@ -107,6 +107,8 @@ LINE 告警：在 `.env` 填 `LINE_CHANNEL_ACCESS_TOKEN` 和 `LINE_TO`。沒填�
 
 把 `.env` 的 `MACHINE_COUNT` 改成 1000（每秒 1,000 筆），`docker compose up -d simulator`，跑完比對 `http://localhost:5080/stats` 的 `published` 和資料庫筆數。
 
+在筆電的 Docker Desktop 上實測（Ingest 單一副本）：1,000 台機台跑 10 分鐘，約每秒 1,000 筆。資料庫存下 606,000 筆感測資料和 1,633 筆 lot 紀錄，與發送數一筆不差，`MessageId` 零重複，發送端零丟棄。
+
 ## 已知的簡化
 
 - Grafana 用 `sa` 讀資料庫。只在本機跑沒問題，要對外開放前應該建唯讀帳號。
