@@ -1,31 +1,122 @@
-# smart-factory-monitor — 模擬晶圓廠的設備監控與故障偵測
+<div align="center">
+
+# smart-factory-monitor
+
+**模擬晶圓廠的設備監控與故障偵測（FDC）**
+
+[![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
+[![SQL Server](https://img.shields.io/badge/SQL%20Server-2022-CC2927?logo=microsoftsqlserver&logoColor=white)](https://www.microsoft.com/sql-server)
+[![MQTT](https://img.shields.io/badge/MQTT-Mosquitto-660066?logo=eclipsemosquitto&logoColor=white)](https://mosquitto.org/)
+[![Kubernetes](https://img.shields.io/badge/Kubernetes-k3d-326CE5?logo=kubernetes&logoColor=white)](https://k3d.io/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+[概覽](#概覽) • [快速開始](#快速開始) • [運作方式](#運作方式) • [故障偵測評估](#故障偵測評估) • [可靠性](#可靠性) • [開發](#開發)
 
 [English](README.md)
 
-6 台模擬的半導體機台透過 MQTT 送出感測資料。系統把資料存進 SQL Server，每分鐘算一次 OEE（整體設備效率），偵測並分類四種故障（FDC），用 LINE 推送告警，全部畫在 Grafana 看板上。一行指令用 Docker Compose 起整套，另一行指令跑在本機 Kubernetes（k3d）上。
+![Grafana 看板：各機台 OEE、SEMI E10 狀態、OEE 趨勢、感測值曲線、告警與 lot 良率](docs/dashboard.png)
 
-> 這是一個作品集專案，目的是把晶圓廠設備監控系統的核心做成可以測試的完整版本：可靠的資料接收、SEMI E10 機台狀態、OEE、可量化 precision／recall 的故障偵測，以及在 Kubernetes 上水平擴展。
+</div>
 
-![demo](docs/demo.gif)
+## 概覽
 
-## 架構
+6 台模擬機台（蝕刻、薄膜沉積、微影）每秒透過 MQTT 送出感測資料。系統把資料存進 SQL Server、每分鐘算一次 OEE、偵測並分類四種故障、推送 LINE 告警，全部畫在 Grafana 看板上。
+
+這是一個作品集專案：把晶圓廠設備監控系統的核心做成可以測試的完整版本，數字都是實際量測，不是宣稱。
+
+- **SEMI E10 狀態與 OEE**：生產、待機、非計畫停機等狀態，每分鐘彙總成稼動率、效能、良率。
+- **故障偵測與分類**：四種故障，用規則加統計判斷，對照注入紀錄打分數：各類 recall 93–100%、precision 95.8–100%。
+- **至少一次送達的資料接收**：寫入成功才 ACK，加上冪等唯一索引。每秒 1,000 筆跑 10 分鐘，零遺失、零重複。
+- **不洗版的告警**：偵測到後毫秒級送出，同一機台同一故障 10 分鐘內只發一次，解除時發恢復通知。
+- **一行指令啟動**：筆電用 Docker Compose，Kubernetes 用 kustomize。
+
+## 快速開始
+
+### 需要的工具
+
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+- [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell)
+- [.NET 10 SDK](https://dotnet.microsoft.com/download)（只有跑測試或評估時需要）
+
+### 用 Docker Compose 啟動
+
+```powershell
+git clone https://github.com/RyanLeeYi/smart-factory-monitor.git
+cd smart-factory-monitor
+.\init.ps1
+```
+
+第一次執行會產生帶隨機密碼的 `.env`，然後建置並啟動 SQL Server、Mosquitto、三個服務和 Grafana。
+
+看板在 http://localhost:3300（免登入檢視）。第一個完整分鐘結束後就會出現 OEE。
+
+> [!NOTE]
+> Windows 常把 3000 劃進 Hyper-V 保留範圍，所以 Grafana 預設用 3300。要換 port 就改 `.env` 的 `GRAFANA_PORT`。
+
+### 手動注入故障
+
+模擬器本身會隨機產生故障。想自己觸發：
+
+```powershell
+Invoke-RestMethod -Method Post http://localhost:5080/faults -ContentType application/json `
+  -Body '{"machineId":"ETCH-01","type":"VibrationSpike","durationSeconds":60}'
+```
+
+| 欄位 | 可用值 |
+|---|---|
+| `machineId` | `ETCH-01`、`ETCH-02`、`CVD-01`、`CVD-02`、`LITHO-01`、`LITHO-02`（`GET /machines`） |
+| `type` | `TemperatureDrift`、`VibrationSpike`、`PressureDrop`、`SensorStuck` |
+| `durationSeconds` | 1–3600，預設 120 |
+| `severity` | (0, 1]，預設 1。越輕微越難偵測 |
+
+`GET /faults` 列出進行中的故障。告警會在一秒內出現在看板的告警表。
+
+### LINE 告警
+
+在 `.env` 填 `LINE_CHANNEL_ACCESS_TOKEN` 和 `LINE_TO`（使用者、群組或聊天室 id），再 `docker compose up -d analyzer`。沒填就只寫 log 和資料庫。
+
+### 在 Kubernetes（k3d）上跑
+
+```powershell
+winget install k3d.k3d Kubernetes.kubectl
+.\scripts\k3d-up.ps1
+```
+
+腳本會建立本機叢集、建置並匯入映像、從 `.env` 建 Secret，再用 kustomize 套用 `deploy/`。Grafana 在 http://localhost:3301。
+
+> [!NOTE]
+> Compose 版本已完整實測。k3d 的 manifests 只用 `kubectl kustomize` 驗證過能正確產生，還沒在叢集上實際跑過。
+
+## 運作方式
 
 ```mermaid
 flowchart LR
-    SIM["模擬器<br/>6 台機台，每秒一筆<br/>POST /faults"] -- "MQTT QoS 1" --> BROKER[(Mosquitto)]
-    BROKER -- "共享訂閱<br/>持久 session" --> ING["Ingest x3<br/>寫入成功才 ACK"]
-    BROKER -- "直接訂閱" --> ANA["Analyzer<br/>故障偵測＋告警<br/>每分鐘 OEE"]
-    ING --> DB[(SQL Server)]
+    SIM["模擬器<br/>6 台，每秒一筆<br/>POST /faults"] -- "MQTT QoS 1" --> BROKER[(Mosquitto)]
+    BROKER -- "共享訂閱<br/>持久 session" --> ING["Ingest<br/>寫入成功才 ACK"]
+    BROKER -- "直接訂閱" --> ANA["Analyzer<br/>故障偵測、告警<br/>每分鐘 OEE"]
+    ING -- "SqlBulkCopy" --> DB[(SQL Server)]
     ANA --> DB
     ANA -- "推播" --> LINE[LINE]
     DB --> GRAF[Grafana]
 ```
 
-## 領域知識
+| 專案 | 負責 |
+|---|---|
+| `SmartFactory.Simulator` | SEMI E10 狀態、25 片一個 lot、良率 98%（故障中 80%）、製程干擾、故障注入 API |
+| `SmartFactory.Ingest` | MQTT 寫入 SQL Server，至少一次送達、冪等寫入 |
+| `SmartFactory.Analyzer` | 故障偵測、告警冷卻與恢復通知、每分鐘 OEE、原始資料保留期（`Retention:RawDays`，預設 7 天） |
+| `SmartFactory.Eval` | 對照注入紀錄離線評估故障偵測 |
+| `SmartFactory.Shared` | 訊息格式、機台規格、MQTT 連線、資料表結構 |
 
-- **SEMI E10**：把機台時間分成生產、待機、工程、計畫停機、非計畫停機、非排程。計畫時間不含最後兩類之外的停機與非排程，OEE 的稼動率以此為分母。
-- **OEE**＝稼動率 × 效能 × 良率。稼動率＝生產時間／計畫時間；效能＝產出片數 × 理想週期／生產時間；良率＝良品／總片數。
-- **FDC**（故障偵測與分類）：不只發現「有問題」，還要說出「是哪一種問題」。
+### OEE
+
+OEE＝稼動率 × 效能 × 良率，每台機台每分鐘算一次：
+
+- **稼動率**：生產時間／計畫時間。計畫時間依 SEMI E10 定義，不含非排程與計畫停機。
+- **效能**：晶圓片數 × 理想週期／生產時間，上限 100%。
+- **良率**：良品／總片數。
+
+### 故障
 
 | 故障 | 現實原因 | 曲線特徵 | 判斷規則 |
 |---|---|---|---|
@@ -38,83 +129,62 @@ flowchart LR
 
 ## 故障偵測評估
 
-模擬器知道自己注入了哪些故障，所以偵測結果可以打分數。隨機故障的強度也是隨機的（輕微的故障很難看出來），訊號裡還混了正常的製程干擾：lot 開始時加熱器會過衝，每次換片會有一下震動。
+模擬器會記下每一次注入的故障，所以偵測結果可以打分數。隨機故障的強度也是隨機的，訊號裡還混了正常的製程干擾：lot 開始時加熱器過衝，每次換片有一下震動。
 
-`dotnet run --project src/SmartFactory.Eval`（6 台機台、模擬 24 小時、seed 42）：
+```powershell
+dotnet run --project src/SmartFactory.Eval   # 6 台、模擬 24 小時、seed 42
+```
 
-**單純規則**
-
-| 故障 | 注入次數 | Recall | Precision | 平均偵測延遲（秒） |
+| 故障 | 注入次數 | 單純規則<br/>recall / precision | 加入製程情境<br/>recall / precision | 平均延遲（秒） |
 |---|---:|---:|---:|---:|
-| 溫度漂移 | 164 | 100.0% | 20.2% | 37.8 |
-| 震動突波 | 158 | 100.0% | 87.3% | 5.2 |
-| 壓力下降 | 162 | 100.0% | 100.0% | 16.3 |
-| 感測器卡值 | 181 | 100.0% | 100.0% | 8.0 |
+| 溫度漂移 | 164 | 100% / **20.2%** | 100% / 95.8% | 43.1 |
+| 震動突波 | 158 | 100% / 87.3% | **93.0%** / 100% | 10.3 |
+| 壓力下降 | 162 | 100% / 100% | 100% / 100% | 16.3 |
+| 感測器卡值 | 181 | 100% / 100% | 100% / 100% | 8.0 |
 
-**加入製程情境**（lot 開始後 30 秒內不判溫度漂移；換片那一秒的震動門檻放寬 3σ）
+單純的溫度規則幾乎每次 lot 開始都會誤報。加入製程情境後，lot 開始 30 秒內不判斷溫度漂移，換片那一秒的震動門檻多放寬 3σ。precision 因此回到 95.8%，代價是漏掉最輕微的震動故障、偵測也慢了幾秒。延遲欄是加入情境後的數字。
 
-| 故障 | 注入次數 | Recall | Precision | 平均偵測延遲（秒） |
-|---|---:|---:|---:|---:|
-| 溫度漂移 | 164 | 100.0% | 95.8% | 43.1 |
-| 震動突波 | 158 | 93.0% | 100.0% | 10.3 |
-| 壓力下降 | 162 | 100.0% | 100.0% | 16.3 |
-| 感測器卡值 | 181 | 100.0% | 100.0% | 8.0 |
+> [!TIP]
+> 任何一類掉到 recall 0.9 或 precision 0.8 以下，單元測試就會失敗。改規則要看數字，不是憑感覺。
 
-單純的溫度規則幾乎每次 lot 開始都會誤報。加入製程情境後 precision 救回來了，代價是漏掉最輕微的震動故障，偵測也慢了幾秒。任何一類掉到 recall 0.9 或 precision 0.8 以下，測試就會失敗。
+## 可靠性
 
-## 可靠性設計
+| 機制 | 保證什麼 |
+|---|---|
+| QoS 1，整批寫入成功後才手動 ACK | 寫入前當掉，broker 會重送 |
+| `MessageId` 唯一索引，設 `IGNORE_DUP_KEY = ON` | 重送的資料在同一次批次寫入中由 SQL Server 直接略過 |
+| 持久 session（`CleanStart=false`、固定 ClientId） | Ingest 離線期間 broker 幫它排隊 |
+| 共享訂閱 `$share/ingest/...` | 每則訊息只送給其中一個 Ingest 副本 |
+| Kubernetes 上 Ingest 用 StatefulSet | 重啟的 pod 拿回原本的 ClientId，也就拿回排隊中的訊息 |
+| Analyzer 直接訂閱 MQTT | 告警是毫秒級；啟動時從資料庫補讀最近 5 分鐘暖機 |
 
-- **QoS 1＋寫入成功才 ACK**：Ingest 關掉自動確認，整批寫進資料庫後才逐筆 ACK。寫入前當掉，broker 會重送。
-- **冪等寫入**：`MessageId` 建唯一索引並設 `IGNORE_DUP_KEY = ON`，重送的資料在同一次批次寫入中由 SQL Server 直接略過，不需要額外程式碼。
-- **持久 session**：Ingest 用 `CleanStart=false` 和固定的 ClientId 連線，離線期間 broker 會幫它排隊。
-- **共享訂閱**：多個 Ingest 副本訂閱 `$share/ingest/...`，每則訊息只送給其中一個。在 Kubernetes 上用 StatefulSet 部署，重啟的 pod 拿回原本的 ClientId，也就拿回排隊中的訊息。
-- **Analyzer 直接訂閱 MQTT**，不經過資料庫，告警是毫秒級。啟動時從資料庫補讀最近 5 分鐘暖機，並從 `Alerts` 表還原告警冷卻狀態。
+用真的基礎設施驗證過：
 
-兩項保證都用 Testcontainers（真的 SQL Server 和 Mosquitto）寫成整合測試：
+- **重啟測試**（Testcontainers）：發 100 筆、停掉 Ingest、再發 100 筆新的加 50 筆重複的、重啟。資料庫恰好 201 筆（含一筆探測訊息）。
+- **延遲測試**（Testcontainers）：對運轉中的機台注入震動突波，5 秒內出現告警；在 Compose 上實測約 0.2 秒。
+- **壓力測試**（Compose，Ingest 單一副本）：1,000 台機台跑 10 分鐘，約每秒 1,000 筆。存下 606,000 筆感測資料和 1,633 筆 lot 紀錄，與發送數一筆不差，零重複。
 
-1. 發 100 筆、停掉 Ingest、再發 100 筆新的加 50 筆重複的、重啟：資料庫恰好 201 筆（含一筆探測訊息）。
-2. 對運轉中的機台注入震動突波：5 秒內出現告警。
+要重做壓測：把 `.env` 的 `MACHINE_COUNT` 改成 1000，`docker compose up -d simulator`，再比對 `GET http://localhost:5080/stats` 和 `dbo.Telemetry` 的筆數。
 
-## 快速開始
-
-需要 Docker Desktop 和 PowerShell 7。
+## 開發
 
 ```powershell
-.\init.ps1
+dotnet build
+dotnet test --filter "Category!=Integration"   # 35 條單元測試
+dotnet test --filter "Category=Integration"    # 2 條整合測試，需要 Docker
+python scripts/gen-dashboard.py                # 重新產生 Grafana 看板 JSON
 ```
 
-第一次執行會產生帶隨機密碼的 `.env`，然後建置並啟動全部服務。Grafana：http://localhost:3300（Windows 常把 3000 劃進 Hyper-V 保留範圍，所以預設用 3300，可在 `.env` 的 `GRAFANA_PORT` 修改）。
-
-手動注入故障：
-
-```powershell
-Invoke-RestMethod -Method Post http://localhost:5080/faults -ContentType application/json -Body '{"machineId":"ETCH-01","type":"VibrationSpike","durationSeconds":60}'
+```
+src/
+  SmartFactory.Shared/       訊息格式、機台規格、MQTT、資料表
+  SmartFactory.Simulator/    機台模擬＋故障注入 API
+  SmartFactory.Ingest/       MQTT -> SQL Server
+  SmartFactory.Analyzer/     故障偵測、告警、OEE、保留期
+  SmartFactory.Eval/         故障偵測評估
+tests/SmartFactory.Tests/    xUnit＋Testcontainers
+deploy/                      Mosquitto、Grafana 設定、k8s manifests（Compose 與 kustomize 共用）
 ```
 
-LINE 告警：在 `.env` 填 `LINE_CHANNEL_ACCESS_TOKEN` 和 `LINE_TO`。沒填就只寫 log 和資料庫。
-
-### Kubernetes（k3d）
-
-需要 Docker、`k3d`、`kubectl`（`winget install k3d.k3d Kubernetes.kubectl`）。
-
-```powershell
-.\scripts\k3d-up.ps1
-```
-
-建立叢集、建置並匯入映像、從 `.env` 建 Secret，再用 kustomize 套用 `deploy/`：Ingest 3 副本（StatefulSet）、Analyzer 1 副本（偵測狀態在記憶體），Grafana 在 http://localhost:3301。Grafana 和 Mosquitto 的設定檔與 Compose 共用，沒有複製一份。
-
-## 壓力測試
-
-把 `.env` 的 `MACHINE_COUNT` 改成 1000（每秒 1,000 筆），`docker compose up -d simulator`，跑完比對 `http://localhost:5080/stats` 的 `published` 和資料庫筆數。
-
-在筆電的 Docker Desktop 上實測（Ingest 單一副本）：1,000 台機台跑 10 分鐘，約每秒 1,000 筆。資料庫存下 606,000 筆感測資料和 1,633 筆 lot 紀錄，與發送數一筆不差，`MessageId` 零重複，發送端零丟棄。
-
-## 已知的簡化
-
-- Grafana 用 `sa` 讀資料庫。只在本機跑沒問題，要對外開放前應該建唯讀帳號。
-- Analyzer 只跑一個副本，因為偵測視窗和冷卻狀態在記憶體裡。要擴展就得按機台分區或共享狀態。
-- 感測資料是模擬的，沒有串接 PLC、OPC UA 或 SECS/GEM。
-
-## 授權
-
-MIT
+> [!WARNING]
+> Grafana 用 `sa` 讀資料庫；Analyzer 只跑一個副本，因為偵測視窗和冷卻狀態在記憶體裡。本機展示沒問題，要往外推就得建唯讀帳號、按機台分區。感測資料是模擬的，沒有串接 PLC、OPC UA 或 SECS/GEM。
