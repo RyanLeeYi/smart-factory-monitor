@@ -172,6 +172,8 @@ Verified with real infrastructure:
 
 To repeat the load test, set `MACHINE_COUNT=1000` in `.env`, run `docker compose up -d simulator`, and compare `GET http://localhost:5080/stats` with the row count in `dbo.Telemetry`.
 
+- **Dashboard queries** (`scripts/bench-dashboard.sql`, 20 runs each, average / p95): at 6 tools every panel is under 10 ms. After 30 minutes at 1,000 tools (2.5 M telemetry rows), the slowest panel is 101 / 126 ms, and one 5-second refresh costs about 0.4 s of database time. A Redis cache in front of the dashboard is not needed at this scale.
+
 ## Development
 
 ```powershell
